@@ -1,0 +1,20 @@
+name: Compilar ASI
+
+on: [push]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar MSVC x86
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Compilar DLL como ASI
+        run: cl /LD /O2 /MT main.cpp /Fe:FileLogger.asi
+      - name: Subir archivo compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileLogger-ASI
+          path: FileLogger.asi
