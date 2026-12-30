@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <cstdio>
+#include <cstring>
 
 FILE* logFile = nullptr;
 
@@ -9,11 +10,33 @@ typedef HANDLE(WINAPI* CreateFileW_t)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUT
 CreateFileA_t OrigCreateFileA = nullptr;
 CreateFileW_t OrigCreateFileW = nullptr;
 
+bool ContainsCars(const char* path) {
+    if (!path) return false;
+    char lower[MAX_PATH];
+    size_t i = 0;
+    for (; path[i] && i < MAX_PATH - 1; ++i) {
+        lower[i] = (path[i] >= 'A' && path[i] <= 'Z') ? (path[i] + 32) : path[i];
+    }
+    lower[i] = '\0';
+    return (strstr(lower, "cars\\") != nullptr || strstr(lower, "cars/") != nullptr);
+}
+
+LONG WINAPI CrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
+    if (logFile) {
+        fprintf(logFile, "\n[!!! CRASH DETECTADO !!!]\n");
+        fprintf(logFile, "Codigo de excepcion: 0x%08lX\n", pExceptionInfo->ExceptionRecord->ExceptionCode);
+        fprintf(logFile, "Direccion de memoria: 0x%p\n", pExceptionInfo->ExceptionRecord->ExceptionAddress);
+        fprintf(logFile, ">>> EL ULTIMO AUTO LISTADO ARRIBA ES EL POSIBLE CULPABLE <<<\n");
+        fflush(logFile);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 HANDLE WINAPI HookCreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
     LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
     DWORD dwFlagsAndAttributes, HANDLE hTemplateFile) {
-    if (logFile && lpFileName) {
-        fprintf(logFile, "[A] %s\n", lpFileName);
+    if (logFile && ContainsCars(lpFileName)) {
+        fprintf(logFile, "[AUTO] %s\n", lpFileName);
         fflush(logFile);
     }
     return OrigCreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
@@ -23,8 +46,12 @@ HANDLE WINAPI HookCreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD d
     LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
     DWORD dwFlagsAndAttributes, HANDLE hTemplateFile) {
     if (logFile && lpFileName) {
-        fprintf(logFile, "[W] %ls\n", lpFileName);
-        fflush(logFile);
+        char narrow[MAX_PATH];
+        WideCharToMultiByte(CP_ACP, 0, lpFileName, -1, narrow, MAX_PATH, NULL, NULL);
+        if (ContainsCars(narrow)) {
+            fprintf(logFile, "[AUTO-W] %s\n", narrow);
+            fflush(logFile);
+        }
     }
     return OrigCreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
 }
@@ -69,11 +96,12 @@ void PatchIAT() {
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
-        fopen_s(&logFile, "nfsu2_files.log", "w");
+        fopen_s(&logFile, "nfsu2_autos.log", "w");
         if (logFile) {
-            fprintf(logFile, "=== INICIO DE REGISTRO DE ARCHIVOS NFSU2 ===\n");
+            fprintf(logFile, "=== MONITOR DE AUTOS Y CRASHES NFSU2 ===\n");
             fflush(logFile);
         }
+        AddVectoredExceptionHandler(1, CrashHandler);
         PatchIAT();
     }
     return TRUE;
